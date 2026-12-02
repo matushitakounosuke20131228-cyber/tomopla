@@ -7,6 +7,9 @@ import { createClient, toAuthEmail } from "@/lib/supabase/client";
 type Profile = { id: string; user_id: string; nickname: string };
 type Group = { id: string; name: string; invite_code: string; created_at: string };
 type Member = { user_id: string; nickname: string; user_name: string; role: string };
+type EventItem = { id: string; group_id: string; title: string; description: string; status: "open" | "confirmed"; confirmed_candidate_id: string | null; created_at: string };
+type Candidate = { id: string; event_id: string; starts_at: string };
+type EventAnswer = { user_id: string; nickname: string; response: "yes" | "maybe" | "no" };
 
 export default function Home() {
   const [mode, setMode] = useState<"login" | "signup">("signup");
@@ -22,6 +25,12 @@ export default function Home() {
   const [inviteCode, setInviteCode] = useState("");
   const [editingGroupId, setEditingGroupId] = useState("");
   const [editingGroupName, setEditingGroupName] = useState("");
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [candidatesByEvent, setCandidatesByEvent] = useState<Record<string, Candidate[]>>({});
+  const [answersByCandidate, setAnswersByCandidate] = useState<Record<string, EventAnswer[]>>({});
+  const [eventTitle, setEventTitle] = useState("");
+  const [eventDescription, setEventDescription] = useState("");
+  const [candidateDates, setCandidateDates] = useState(["", "", ""]);
 
   async function loadGroups(userId: string) {
     const supabase = createClient();
@@ -196,7 +205,36 @@ export default function Home() {
                 <div className="group-title-row"><div><span className="eyebrow">GROUP SPACE</span>{editingGroupId === selectedGroup.id ? <form className="rename-form" onSubmit={handleRenameGroup}><input value={editingGroupName} onChange={e => setEditingGroupName(e.target.value)} maxLength={60} required/><button className="secondary compact" disabled={busy}>保存</button><button type="button" className="text-button" onClick={() => setEditingGroupId("")}>キャンセル</button></form> : <h2>{selectedGroup.name}{(myRole === "owner" || myRole === "admin") && <button className="icon-button" aria-label="グループ名を編集" onClick={() => {setEditingGroupId(selectedGroup.id);setEditingGroupName(selectedGroup.name);}}><Pencil size={16}/></button>}</h2>}<p className="muted">グループで予定やメッセージを共有しよう。</p></div><button className="icon-button refresh" onClick={() => profile && loadGroups(profile.id)} aria-label="更新"><RefreshCw size={17}/></button></div>
                 <div className="invite-panel"><div className="invite-icon"><Link2 size={20}/></div><div className="invite-copy"><strong>友達をグループに招待</strong><span>招待リンクを共有するか、コードを送ってね。</span><code>{selectedGroup.invite_code}</code></div><button className="primary compact copy-button" onClick={() => copyInviteLink(selectedGroup)}><Copy size={14}/> 招待リンクをコピー</button></div>
                 <div className="members-panel"><div className="panel-heading"><h3><Users size={17}/> メンバー</h3><span>{selectedMembers.length}人</span></div><div className="member-list">{selectedMembers.map(member => <div className="member-row" key={member.user_id}><span className="member-avatar">{member.nickname.slice(0,1)}</span><span className="member-name"><strong>{member.nickname}</strong><small>@{member.user_name}</small></span><span className={member.role === "owner" ? "role-tag owner" : "role-tag"}>{member.role === "owner" ? "オーナー" : member.role === "admin" ? "管理者" : "メンバー"}</span></div>)}</div></div>
-                <div className="coming-soon"><CalendarDays size={20}/><div><strong>日程調整・グループチャット</strong><p>次の開発で、このグループに予定とチャットを追加するよ。</p></div></div>
+                <section className="schedule-section">
+                  <div className="panel-heading schedule-heading"><div><h3><CalendarDays size={17}/> 日程調整</h3><p>候補日を作って、みんなの都合を集めよう。</p></div><span>{events.length}件</span></div>
+                  <form className="event-create-form" onSubmit={handleCreateEvent}>
+                    <h4>新しい日程調整を作成</h4>
+                    <input value={eventTitle} onChange={e => setEventTitle(e.target.value)} placeholder="予定の名前（例：週末のごはん会）" maxLength={100} required/>
+                    <textarea value={eventDescription} onChange={e => setEventDescription(e.target.value)} placeholder="メモ（任意）" rows={2}/>
+                    <div className="candidate-inputs">{candidateDates.map((date, index) => <label key={index}><span>候補日 {index + 1}</span><input type="datetime-local" value={date} onChange={e => setCandidateDates(current => current.map((value, i) => i === index ? e.target.value : value))}/></label>)}</div>
+                    <button type="button" className="text-button add-candidate" onClick={() => setCandidateDates(current => current.length < 8 ? [...current, ""] : current)} disabled={candidateDates.length >= 8}>＋ 候補日を追加（最大8件）</button>
+                    <button className="primary compact" disabled={busy}>日程調整を作成</button>
+                  </form>
+                  <div className="event-list">{events.length ? events.map(item => {
+                    const candidates = candidatesByEvent[item.id] ?? [];
+                    return <article className="event-item" key={item.id}>
+                      <div className="event-item-head"><div><span className={item.status === "confirmed" ? "event-status confirmed" : "event-status"}>{item.status === "confirmed" ? "日程確定" : "回答受付中"}</span><h4>{item.title}</h4>{item.description && <p>{item.description}</p>}</div></div>
+                      <div className="candidate-list">{candidates.map(candidate => {
+                        const answers = answersByCandidate[candidate.id] ?? [];
+                        const mine = answers.find(answer => answer.user_id === profile?.id)?.response;
+                        const count = (kind: string) => answers.filter(answer => answer.response === kind).length;
+                        return <div className={item.confirmed_candidate_id === candidate.id ? "candidate-row confirmed-row" : "candidate-row"} key={candidate.id}>
+                          <div className="candidate-date"><strong>{new Date(candidate.starts_at).toLocaleString("ja-JP", { month:"numeric", day:"numeric", weekday:"short", hour:"2-digit", minute:"2-digit" })}</strong>{item.confirmed_candidate_id === candidate.id && <span>確定日</span>}</div>
+                          <div className="response-counts"><span>○ {count("yes")}</span><span>△ {count("maybe")}</span><span>× {count("no")}</span></div>
+                          {item.status === "open" && <div className="response-actions"><button type="button" className={mine === "yes" ? "response-button yes active" : "response-button yes"} onClick={() => handleEventResponse(candidate.id,"yes")} disabled={busy}>○</button><button type="button" className={mine === "maybe" ? "response-button maybe active" : "response-button maybe"} onClick={() => handleEventResponse(candidate.id,"maybe")} disabled={busy}>△</button><button type="button" className={mine === "no" ? "response-button no active" : "response-button no"} onClick={() => handleEventResponse(candidate.id,"no")} disabled={busy}>×</button></div>}
+                          {item.status === "open" && (myRole === "owner" || myRole === "admin") && <button type="button" className="confirm-date" onClick={() => handleConfirmDate(item.id,candidate.id)} disabled={busy}>この日程に確定</button>}
+                          <div className="answer-names">{answers.map(answer => <span key={answer.user_id}>{answer.nickname} {answer.response === "yes" ? "○" : answer.response === "maybe" ? "△" : "×"}</span>)}</div>
+                        </div>;
+                      })}</div>
+                    </article>;
+                  }) : <p className="empty-copy">まだ日程調整はないよ。上から最初の予定を作ってみよう！</p>}</div>
+                </section>
+                <div className="coming-soon"><MessageCircle size={20}/><div><strong>グループチャット</strong><p>次はテキスト・画像を送れるチャットを追加するよ。</p></div></div>
               </> : <div className="no-group"><Users size={38}/><h2>グループを作ろう</h2><p>左側からグループを作成するか、招待コードで参加してね。</p></div>}
             </section>
           </div>
