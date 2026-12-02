@@ -55,6 +55,7 @@ export default function Home() {
           setNotice("登録リクエストは受け付けたよ。Supabase側でメール確認が有効だと、この方式ではログインを完了できないため、管理設定の変更が必要だよ。");
           return;
         }
+        if (!data.user) throw new Error("登録情報を取得できなかったよ。もう一度試してね。");
         const { data: row, error: profileError } = await supabase.from("profiles").select("user_id,nickname").eq("id", data.user.id).single();
         if (profileError) throw profileError;
         setProfile(row);
