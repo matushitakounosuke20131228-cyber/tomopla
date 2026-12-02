@@ -18,7 +18,7 @@ create policy messages_insert_self_members
       or exists (
         select 1
         from public.messages parent
-        where parent.id = reply_to_message_id
+        where parent.id = messages.reply_to_message_id
           and parent.group_id = messages.group_id
       )
     )
