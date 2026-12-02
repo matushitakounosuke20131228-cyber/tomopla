@@ -41,3 +41,52 @@ a{color:inherit;text-decoration:none}
 .auth-foot{font-size:10px;color:#9aa4b3;text-align:center;line-height:1.8;margin:15px 0 0}
 @media(max-width:850px){.hero{grid-template-columns:1fr;gap:22px;padding-top:35px}.hero-copy{text-align:center}.lead{margin:auto}.feature-row{justify-content:center}.visual{min-height:460px}.orbit{width:360px;height:360px}}
 @media(max-width:480px){.topbar{height:64px;padding:0 18px}.top-note{font-size:10px}.hero{padding:30px 18px 45px}.hero h1{font-size:39px}.lead{font-size:14px}.visual{min-height:440px}.phone{width:290px}.auth-card{padding:20px}.orbit{width:310px;height:310px}}
+
+.dashboard{max-width:1160px;margin:0 auto;padding:42px 28px 76px}
+.welcome-row{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;margin-bottom:30px}
+.welcome-row h1{font-size:clamp(32px,4vw,46px);letter-spacing:-.05em;margin:15px 0 7px}.welcome-row h1 span{color:var(--blue)}
+.welcome-row .lead{font-size:14px}
+.account-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.secondary{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #dfe6f2;background:#fff;color:#52627b;border-radius:10px;padding:10px 13px;font-size:12px;font-weight:700}
+.text-button{border:0;background:transparent;color:#6c7b91;font-size:12px;font-weight:700;padding:9px}
+.dashboard .feature-chip{white-space:nowrap}
+.group-layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:22px;align-items:start}
+.group-sidebar,.group-main{background:#fff;border:1px solid #e8edf5;border-radius:20px;box-shadow:0 12px 35px #31466d0a}
+.group-sidebar{padding:21px}
+.section-heading,.panel-heading{display:flex;justify-content:space-between;align-items:center}
+.section-heading h2{font-size:21px;margin:8px 0 17px}
+.count-pill{background:#eef3ff;color:#426bd1;border-radius:99px;padding:5px 10px;font-size:11px;font-weight:800}
+.group-list{display:grid;gap:7px;margin-bottom:17px}
+.group-list-item{display:flex;align-items:center;gap:10px;text-align:left;width:100%;border:1px solid transparent;background:#fff;padding:10px;border-radius:12px;color:#536177}
+.group-list-item.selected{background:#f2f6ff;border-color:#dce6ff;color:#315fd0}
+.group-avatar{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:#edf2ff;color:#4778ed;flex:none}
+.group-list-copy{display:grid;gap:3px;flex:1;min-width:0}.group-list-copy strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.group-list-copy small{font-size:10px;color:#8a96a8}
+.empty-copy{font-size:12px;color:#8793a5;line-height:1.8;margin:0 0 18px}
+.create-box,.join-box{border-top:1px solid #edf0f6;padding-top:16px;margin-top:15px}
+.create-box h3,.join-box h3{display:flex;align-items:center;gap:7px;font-size:12px;margin:0 0 10px}
+.create-box input,.join-box input,.inline-form input,.rename-form input{width:100%;border:1px solid #e3e9f2;border-radius:10px;padding:11px 12px;outline:none;font-size:12px;background:#fcfdff}
+.compact{width:auto;padding:10px 13px;margin-top:9px;font-size:11px}
+.create-box .primary,.join-box .secondary{width:100%}
+.group-main{padding:27px;min-height:500px}
+.group-title-row{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:23px}
+.group-title-row h2{font-size:28px;letter-spacing:-.04em;margin:8px 0 5px}
+.muted{color:#8793a5;font-size:12px;margin:0}
+.icon-button{border:0;background:#f2f6ff;color:#5275ce;border-radius:9px;width:34px;height:34px;display:inline-grid;place-items:center;margin-left:9px;vertical-align:middle}
+.refresh{margin:0;flex:none}
+.rename-form{display:flex;gap:8px;align-items:center;margin-top:10px;max-width:460px}.rename-form input{flex:1;min-width:80px}
+.invite-panel{display:flex;align-items:center;gap:14px;padding:17px;border:1px solid #dce6ff;background:#f7f9ff;border-radius:15px;margin-bottom:24px}
+.invite-icon{width:42px;height:42px;border-radius:13px;background:#e6edff;color:#4778ed;display:grid;place-items:center;flex:none}
+.invite-copy{display:grid;gap:4px;flex:1;min-width:0}.invite-copy strong{font-size:13px}.invite-copy span{font-size:11px;color:#8793a5}.invite-copy code{font-size:12px;color:#315fd0;font-weight:800;letter-spacing:.12em}
+.copy-button{white-space:nowrap}
+.members-panel{border:1px solid #edf0f6;border-radius:15px;padding:18px}
+.panel-heading{margin-bottom:10px}.panel-heading h3{display:flex;align-items:center;gap:8px;font-size:14px;margin:0}.panel-heading>span{font-size:11px;color:#8793a5}
+.member-list{display:grid}.member-row{display:flex;align-items:center;gap:11px;padding:12px 2px;border-top:1px solid #f0f2f7}
+.member-avatar{width:36px;height:36px;border-radius:50%;background:#eaf0ff;color:#426bd1;display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.member-name{display:grid;gap:3px;flex:1}.member-name strong{font-size:12px}.member-name small{font-size:10px;color:#96a1b1}
+.role-tag{font-size:10px;color:#77859a;background:#f2f4f8;padding:5px 8px;border-radius:99px}.role-tag.owner{color:#315fd0;background:#edf2ff}
+.coming-soon{display:flex;align-items:center;gap:13px;background:#f8fafc;border-radius:14px;padding:16px;margin-top:18px;color:#6d86c8}.coming-soon strong{font-size:12px;color:#596981}.coming-soon p{font-size:11px;color:#97a2b1;margin:4px 0 0}
+.no-group{min-height:440px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#8b9bc0}.no-group h2{font-size:20px;color:#35445b;margin:14px 0 5px}.no-group p{font-size:12px;color:#8793a5}
+.notice{font-size:12px;color:#315fd0;line-height:1.6;margin:14px 0 0}
+.inline-form{display:flex;gap:9px;max-width:490px}.password-form{margin:-15px 0 22px}.password-form input{flex:1}
+@media(max-width:800px){.dashboard{padding:30px 18px 55px}.welcome-row{align-items:flex-start;flex-direction:column}.account-actions{justify-content:flex-start}.group-layout{grid-template-columns:1fr}.group-sidebar{padding:17px}.group-main{padding:20px;min-height:380px}.invite-panel{flex-wrap:wrap}.copy-button{width:100%}}
+@media(max-width:480px){.welcome-row h1{font-size:34px}.group-title-row h2{font-size:23px}.rename-form{flex-wrap:wrap}.rename-form input{flex-basis:100%}.account-actions{gap:7px}.group-main{padding:16px}.invite-panel{gap:10px;padding:13px}}
