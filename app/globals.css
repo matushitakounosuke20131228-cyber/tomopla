@@ -168,3 +168,12 @@ a{color:inherit;text-decoration:none}
 .chat-message.mine .reply-quote{background:#e3ebfc;border-left-color:#6d8fe3}
 .reply-quote strong{font-size:9px;color:#5275c6}
 .reply-quote span{font-size:10px;color:#718096;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+
+.confirmed-events-panel{border:1px solid #9dd9c4;background:#f2fbf6;border-radius:13px;padding:14px 15px;margin:0 0 15px}
+.confirmed-events-title{display:flex;align-items:center;gap:7px;color:#208567;font-size:12px;font-weight:800;margin-bottom:9px}
+.confirmed-event-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #dcefe6}
+.confirmed-event-row:first-of-type{border-top:0}
+.confirmed-event-row strong{font-size:12px;color:#354b43}
+.confirmed-event-row span{font-size:11px;color:#4e7969;text-align:right}
+@media(max-width:520px){.confirmed-event-row{align-items:flex-start;flex-direction:column;gap:4px}.confirmed-event-row span{text-align:left}}

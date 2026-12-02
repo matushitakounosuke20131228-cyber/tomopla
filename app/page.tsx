@@ -401,6 +401,16 @@ export default function Home() {
                     <button type="button" className="text-button add-candidate" onClick={() => setCandidateDates(current => current.length < 8 ? [...current, ""] : current)} disabled={candidateDates.length >= 8}>＋ 候補日を追加（最大8件）</button>
                     <button className="primary compact" disabled={busy}>日程調整を作成</button>
                   </form>
+                  {events.some(item => item.status === "confirmed" && item.confirmed_candidate_id) && <div className="confirmed-events-panel">
+                    <div className="confirmed-events-title"><CalendarCheck size={16}/> 確定した予定</div>
+                    {events.filter(item => item.status === "confirmed" && item.confirmed_candidate_id).map(item => {
+                      const confirmedCandidate = (candidatesByEvent[item.id] ?? []).find(candidate => candidate.id === item.confirmed_candidate_id);
+                      return <div className="confirmed-event-row" key={item.id}>
+                        <strong>{item.title}</strong>
+                        <span>{confirmedCandidate ? new Date(confirmedCandidate.starts_at).toLocaleString("ja-JP", { year:"numeric", month:"long", day:"numeric", weekday:"short", hour:"2-digit", minute:"2-digit" }) : "確定日を読み込み中..."}</span>
+                      </div>;
+                    })}
+                  </div>}
                   <div className="event-list">{events.length ? events.map(item => {
                     const candidates = candidatesByEvent[item.id] ?? [];
                     return <article className="event-item" key={item.id}>
