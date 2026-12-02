@@ -33,6 +33,7 @@ export default function Home() {
   const [eventDescription, setEventDescription] = useState("");
   const [candidateDates, setCandidateDates] = useState(["", "", ""]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [readersByMessage, setReadersByMessage] = useState<Record<string, string[]>>({});
   const [chatText, setChatText] = useState("");
   const [chatImage, setChatImage] = useState<File | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
@@ -167,6 +168,24 @@ export default function Home() {
       return { ...row, nickname: nicknameMap.get(row.sender_id) ?? "メンバー", image_url: imageUrl } as ChatMessage;
     }));
     setMessages(hydrated);
+    const messageIds = hydrated.map(message => message.id);
+    if (!messageIds.length) { setReadersByMessage({}); return; }
+    const { data: existingReads, error: readsError } = await supabase
+      .from("message_reads").select("message_id,user_id").in("message_id", messageIds);
+    if (readsError) { setNotice("既読情報を読み込めなかったよ。"); return; }
+    const ownReadIds = new Set((existingReads ?? []).filter(read => read.user_id === profile?.id).map(read => read.message_id));
+    const unreadIncoming = hydrated
+      .filter(message => message.sender_id !== profile?.id && !ownReadIds.has(message.id))
+      .map(message => ({ message_id: message.id, user_id: profile!.id }));
+    if (profile && unreadIncoming.length) {
+      const { error: markError } = await supabase.from("message_reads").insert(unreadIncoming);
+      if (markError && markError.code !== "23505") setNotice("既読を更新できなかったよ。");
+    }
+    const { data: latestReads } = await supabase
+      .from("message_reads").select("message_id,user_id").in("message_id", messageIds);
+    const groupedReads: Record<string, string[]> = {};
+    for (const read of latestReads ?? []) (groupedReads[read.message_id] ??= []).push(read.user_id);
+    setReadersByMessage(groupedReads);
   }
 
   async function handleSendMessage(event: React.FormEvent<HTMLFormElement>) {
@@ -222,6 +241,9 @@ export default function Home() {
     const supabase = createClient();
     const channel = supabase.channel("tomopla-chat-" + selectedGroupId)
       .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: "group_id=eq." + selectedGroupId }, () => {
+        void loadMessages(selectedGroupId);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_reads" }, () => {
         void loadMessages(selectedGroupId);
       }).subscribe();
     return () => { void supabase.removeChannel(channel); };
@@ -392,7 +414,10 @@ export default function Home() {
                         {message.image_url && <a href={message.image_url} target="_blank" rel="noreferrer"><img className="chat-image" src={message.image_url} alt="送信された画像"/></a>}
                         {message.image_path && !message.image_url && <span className="image-unavailable">画像を表示できないよ</span>}
                       </div>
-                      {message.sender_id === profile?.id && <button type="button" className="delete-message" onClick={() => handleDeleteMessage(message)} disabled={chatBusy}>削除</button>}
+                      <div className="chat-message-footer">
+                        <span className="read-count">既読 {Math.min(readersByMessage[message.id]?.length ?? 0, Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length))}/{Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length)}</span>
+                        {message.sender_id === profile?.id && <button type="button" className="delete-message" onClick={() => handleDeleteMessage(message)} disabled={chatBusy}>削除</button>}
+                      </div>
                     </div>) : <p className="empty-copy chat-empty">まだメッセージはないよ。最初のメッセージを送ってみよう！</p>}
                   </div>
                   <form className="chat-compose" onSubmit={handleSendMessage}>
