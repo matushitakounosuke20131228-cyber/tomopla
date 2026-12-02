@@ -10,7 +10,7 @@ type Member = { user_id: string; nickname: string; user_name: string; role: stri
 type EventItem = { id: string; group_id: string; title: string; description: string; status: "open" | "confirmed"; confirmed_candidate_id: string | null; created_at: string };
 type Candidate = { id: string; event_id: string; starts_at: string };
 type EventAnswer = { user_id: string; nickname: string; response: "yes" | "maybe" | "no" };
-type ChatMessage = { id: string; group_id: string; sender_id: string; body: string; image_path: string | null; created_at: string; nickname: string; image_url: string | null };
+type ChatMessage = { id: string; group_id: string; sender_id: string; body: string; image_path: string | null; reply_to_message_id: string | null; created_at: string; nickname: string; image_url: string | null; reply_message?: { id: string; sender_id: string; nickname: string; body: string; image_path: string | null } | null };
 
 export default function Home() {
   const [mode, setMode] = useState<"login" | "signup">("signup");
@@ -36,6 +36,7 @@ export default function Home() {
   const [readersByMessage, setReadersByMessage] = useState<Record<string, string[]>>({});
   const [chatText, setChatText] = useState("");
   const [chatImage, setChatImage] = useState<File | null>(null);
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
 
   async function loadGroups(userId: string) {
@@ -151,7 +152,7 @@ export default function Home() {
   async function loadMessages(groupId: string) {
     const supabase = createClient();
     const { data: rows, error } = await supabase.from("messages")
-      .select("id,group_id,sender_id,body,image_path,created_at")
+      .select("id,group_id,sender_id,body,image_path,reply_to_message_id,created_at")
       .eq("group_id", groupId).order("created_at", { ascending: true }).limit(100);
     if (error) { setNotice("チャット履歴を読み込めなかったよ。"); return; }
     const senderIds = [...new Set((rows ?? []).map(row => row.sender_id))];
@@ -167,7 +168,19 @@ export default function Home() {
       }
       return { ...row, nickname: nicknameMap.get(row.sender_id) ?? "メンバー", image_url: imageUrl } as ChatMessage;
     }));
-    setMessages(hydrated);
+    const parentIds = [...new Set(hydrated.map(message => message.reply_to_message_id).filter((id): id is string => Boolean(id)))];
+    let parentMap = new Map<string, { id: string; sender_id: string; body: string; image_path: string | null; nickname: string }>();
+    if (parentIds.length) {
+      const { data: parentRows } = await supabase.from("messages").select("id,sender_id,body,image_path").in("id", parentIds);
+      const parentSenderIds = [...new Set((parentRows ?? []).map(row => row.sender_id))];
+      const { data: parentProfiles } = parentSenderIds.length
+        ? await supabase.from("profiles").select("id,nickname").in("id", parentSenderIds)
+        : { data: [] };
+      const parentNicknames = new Map((parentProfiles ?? []).map(row => [row.id, row.nickname]));
+      parentMap = new Map((parentRows ?? []).map(row => [row.id, { ...row, nickname: parentNicknames.get(row.sender_id) ?? "メンバー" }]));
+    }
+    const hydratedWithReplies = hydrated.map(message => ({ ...message, reply_message: message.reply_to_message_id ? parentMap.get(message.reply_to_message_id) ?? null : null }));
+    setMessages(hydratedWithReplies);
     const unreadIncoming = profile ? hydrated
       .filter(message => message.sender_id !== profile.id)
       .map(message => ({ message_id: message.id, user_id: profile.id })) : [];
@@ -208,12 +221,13 @@ export default function Home() {
       }
       const { error } = await supabase.from("messages").insert({
         group_id: selectedGroup.id, sender_id: profile.id, body: chatText.trim(), image_path: imagePath,
+        reply_to_message_id: replyTarget?.id ?? null,
       });
       if (error) {
         if (imagePath) await supabase.storage.from("tomopla-chat-images").remove([imagePath]);
         throw error;
       }
-      setChatText(""); setChatImage(null);
+      setChatText(""); setChatImage(null); setReplyTarget(null);
       const fileInput = document.getElementById("chat-image-input") as HTMLInputElement | null;
       if (fileInput) fileInput.value = "";
       await loadMessages(selectedGroup.id);
@@ -237,7 +251,8 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!selectedGroupId) { setMessages([]); return; }
+    if (!selectedGroupId) { setMessages([]); setReplyTarget(null); return; }
+    setReplyTarget(null);
     void loadMessages(selectedGroupId);
     const supabase = createClient();
     const channel = supabase.channel("tomopla-chat-" + selectedGroupId)
@@ -408,20 +423,23 @@ export default function Home() {
                 <section className="chat-panel">
                   <div className="panel-heading"><h3><MessageCircle size={17}/> グループチャット</h3><span>最新100件</span></div>
                   <div className="chat-history" aria-live="polite">
-                    {messages.length ? messages.map(message => <div className={message.sender_id === profile?.id ? "chat-message mine" : "chat-message"} key={message.id}>
+                    {messages.length ? messages.map(message => <div id={"chat-message-" + message.id} className={message.sender_id === profile?.id ? "chat-message mine" : "chat-message"} key={message.id}>
                       <div className="chat-message-meta"><strong>{message.sender_id === profile?.id ? "自分" : message.nickname}</strong><time>{new Date(message.created_at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}</time></div>
                       <div className="chat-bubble">
+                        {message.reply_to_message_id && <button type="button" className="reply-quote" onClick={() => { if (message.reply_message) document.getElementById("chat-message-" + message.reply_message.id)?.scrollIntoView({behavior:"smooth",block:"center"}); }}><strong>{message.reply_message?.nickname ?? "元のメッセージ"}</strong><span>{message.reply_message ? (message.reply_message.body || (message.reply_message.image_path ? "📷 画像" : "メッセージ")) : "元のメッセージは削除されたよ"}</span></button>}
                         {message.body && <p>{message.body}</p>}
                         {message.image_url && <a href={message.image_url} target="_blank" rel="noreferrer"><img className="chat-image" src={message.image_url} alt="送信された画像"/></a>}
                         {message.image_path && !message.image_url && <span className="image-unavailable">画像を表示できないよ</span>}
                       </div>
                       <div className="chat-message-footer">
+                        <button type="button" className="reply-message" onClick={() => setReplyTarget(message)} disabled={chatBusy}>返信</button>
                         {message.sender_id === profile?.id && <span className="read-count">既読 {Math.min(readersByMessage[message.id]?.length ?? 0, Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length))}/{Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length)}</span>}
                         {message.sender_id === profile?.id && <button type="button" className="delete-message" onClick={() => handleDeleteMessage(message)} disabled={chatBusy}>削除</button>}
                       </div>
                     </div>) : <p className="empty-copy chat-empty">まだメッセージはないよ。最初のメッセージを送ってみよう！</p>}
                   </div>
                   <form className="chat-compose" onSubmit={handleSendMessage}>
+                    {replyTarget && <div className="reply-compose"><div><strong>{replyTarget.sender_id === profile?.id ? "自分" : replyTarget.nickname} に返信</strong><span>{replyTarget.body || (replyTarget.image_path ? "📷 画像" : "メッセージ")}</span></div><button type="button" onClick={() => setReplyTarget(null)}>×</button></div>}
                     {chatImage && <div className="selected-image"><span>{chatImage.name}</span><button type="button" onClick={() => {setChatImage(null);const input=document.getElementById("chat-image-input") as HTMLInputElement|null;if(input)input.value="";}}>取り消す</button></div>}
                     <textarea value={chatText} onChange={e => setChatText(e.target.value)} placeholder="メッセージを入力..." rows={2} maxLength={2000}/>
                     <div className="chat-compose-actions"><label className="attach-image" htmlFor="chat-image-input">画像を添付</label><input id="chat-image-input" className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => setChatImage(e.target.files?.[0] ?? null)}/><span>画像は8MBまで</span><button className="primary compact" type="submit" disabled={chatBusy || (!chatText.trim() && !chatImage)}>{chatBusy ? "送信中..." : "送信"}</button></div>
