@@ -79,6 +79,69 @@ export default function Home() {
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
 
+  async function loadEvents(groupId: string) {
+    const supabase = createClient();
+    const { data: eventRows, error } = await supabase.from("events").select("id,group_id,title,description,status,confirmed_candidate_id,created_at").eq("group_id", groupId).order("created_at", { ascending: false });
+    if (error) { setNotice("日程を読み込めなかったよ。"); return; }
+    const items = (eventRows ?? []) as EventItem[];
+    setEvents(items);
+    if (!items.length) { setCandidatesByEvent({}); setAnswersByCandidate({}); return; }
+    const { data: candidateRows, error: candidateError } = await supabase.from("event_candidates").select("id,event_id,starts_at").in("event_id", items.map(item => item.id)).order("starts_at");
+    if (candidateError) { setNotice("候補日を読み込めなかったよ。"); return; }
+    const candidates = (candidateRows ?? []) as Candidate[];
+    const grouped: Record<string, Candidate[]> = {};
+    for (const candidate of candidates) (grouped[candidate.event_id] ??= []).push(candidate);
+    setCandidatesByEvent(grouped);
+    if (!candidates.length) { setAnswersByCandidate({}); return; }
+    const { data: answerRows, error: answerError } = await supabase.from("event_responses").select("candidate_id,user_id,response").in("candidate_id", candidates.map(item => item.id));
+    if (answerError) { setNotice("回答を読み込めなかったよ。"); return; }
+    const userIds = [...new Set((answerRows ?? []).map(row => row.user_id))];
+    const { data: profiles } = userIds.length ? await supabase.from("profiles").select("id,nickname").in("id", userIds) : { data: [] };
+    const nicknames = new Map((profiles ?? []).map(row => [row.id, row.nickname]));
+    const answerGroups: Record<string, EventAnswer[]> = {};
+    for (const answer of answerRows ?? []) (answerGroups[answer.candidate_id] ??= []).push({ user_id: answer.user_id, nickname: nicknames.get(answer.user_id) ?? "メンバー", response: answer.response });
+    setAnswersByCandidate(answerGroups);
+  }
+
+  async function handleCreateEvent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedGroup) return;
+    const dates = candidateDates.filter(Boolean);
+    if (!dates.length) { setNotice("候補日を1つ以上入力してね。"); return; }
+    setBusy(true); setNotice("");
+    const { error } = await createClient().rpc("create_tomopla_event", {
+      p_group_id: selectedGroup.id,
+      p_title: eventTitle.trim(),
+      p_description: eventDescription.trim(),
+      p_candidate_dates: dates.map(date => new Date(date).toISOString()),
+    });
+    if (error) setNotice(error.message);
+    else {
+      setEventTitle(""); setEventDescription(""); setCandidateDates(["", "", ""]);
+      setNotice("日程調整を作成したよ！");
+      await loadEvents(selectedGroup.id);
+    }
+    setBusy(false);
+  }
+
+  async function handleEventResponse(candidateId: string, response: "yes" | "maybe" | "no") {
+    if (!profile || !selectedGroup) return;
+    setBusy(true);
+    const { error } = await createClient().from("event_responses").upsert({ candidate_id: candidateId, user_id: profile.id, response, updated_at: new Date().toISOString() }, { onConflict: "candidate_id,user_id" });
+    if (error) setNotice("回答を保存できなかったよ。");
+    else await loadEvents(selectedGroup.id);
+    setBusy(false);
+  }
+
+  async function handleConfirmDate(eventId: string, candidateId: string) {
+    if (!selectedGroup) return;
+    setBusy(true);
+    const { error } = await createClient().from("events").update({ status: "confirmed", confirmed_candidate_id: candidateId }).eq("id", eventId);
+    if (error) setNotice("日程を確定できなかったよ。");
+    else { setNotice("日程を確定したよ！"); await loadEvents(selectedGroup.id); }
+    setBusy(false);
+  }
+
   useEffect(() => {
     if (profile) void loadGroups(profile.id);
   }, [profile]);
