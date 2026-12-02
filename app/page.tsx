@@ -168,23 +168,24 @@ export default function Home() {
       return { ...row, nickname: nicknameMap.get(row.sender_id) ?? "メンバー", image_url: imageUrl } as ChatMessage;
     }));
     setMessages(hydrated);
-    const messageIds = hydrated.map(message => message.id);
-    if (!messageIds.length) { setReadersByMessage({}); return; }
-    const { data: existingReads, error: readsError } = await supabase
-      .from("message_reads").select("message_id,user_id").in("message_id", messageIds);
-    if (readsError) { setNotice("既読情報を読み込めなかったよ。"); return; }
-    const ownReadIds = new Set((existingReads ?? []).filter(read => read.user_id === profile?.id).map(read => read.message_id));
     const unreadIncoming = profile ? hydrated
-      .filter(message => message.sender_id !== profile.id && !ownReadIds.has(message.id))
+      .filter(message => message.sender_id !== profile.id)
       .map(message => ({ message_id: message.id, user_id: profile.id })) : [];
     if (unreadIncoming.length) {
       const { error: markError } = await supabase.from("message_reads").insert(unreadIncoming);
       if (markError && markError.code !== "23505") setNotice("既読を更新できなかったよ。");
     }
-    const { data: latestReads } = await supabase
-      .from("message_reads").select("message_id,user_id").in("message_id", messageIds);
+
+    // RLS only allows reading receipts for messages sent by the current user.
+    const ownMessageIds = hydrated
+      .filter(message => message.sender_id === profile?.id)
+      .map(message => message.id);
+    if (!ownMessageIds.length) { setReadersByMessage({}); return; }
+    const { data: ownMessageReads, error: readsError } = await supabase
+      .from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds);
+    if (readsError) { setNotice("既読情報を読み込めなかったよ。"); return; }
     const groupedReads: Record<string, string[]> = {};
-    for (const read of latestReads ?? []) (groupedReads[read.message_id] ??= []).push(read.user_id);
+    for (const read of ownMessageReads ?? []) (groupedReads[read.message_id] ??= []).push(read.user_id);
     setReadersByMessage(groupedReads);
   }
 
@@ -415,7 +416,7 @@ export default function Home() {
                         {message.image_path && !message.image_url && <span className="image-unavailable">画像を表示できないよ</span>}
                       </div>
                       <div className="chat-message-footer">
-                        <span className="read-count">既読 {Math.min(readersByMessage[message.id]?.length ?? 0, Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length))}/{Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length)}</span>
+                        {message.sender_id === profile?.id && <span className="read-count">既読 {Math.min(readersByMessage[message.id]?.length ?? 0, Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length))}/{Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length)}</span>}
                         {message.sender_id === profile?.id && <button type="button" className="delete-message" onClick={() => handleDeleteMessage(message)} disabled={chatBusy}>削除</button>}
                       </div>
                     </div>) : <p className="empty-copy chat-empty">まだメッセージはないよ。最初のメッセージを送ってみよう！</p>}
