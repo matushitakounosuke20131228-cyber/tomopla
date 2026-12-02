@@ -10,6 +10,7 @@ type Member = { user_id: string; nickname: string; user_name: string; role: stri
 type EventItem = { id: string; group_id: string; title: string; description: string; status: "open" | "confirmed"; confirmed_candidate_id: string | null; created_at: string };
 type Candidate = { id: string; event_id: string; starts_at: string };
 type EventAnswer = { user_id: string; nickname: string; response: "yes" | "maybe" | "no" };
+type ChatMessage = { id: string; group_id: string; sender_id: string; body: string; image_path: string | null; created_at: string; nickname: string; image_url: string | null };
 
 export default function Home() {
   const [mode, setMode] = useState<"login" | "signup">("signup");
@@ -31,6 +32,11 @@ export default function Home() {
   const [eventTitle, setEventTitle] = useState("");
   const [eventDescription, setEventDescription] = useState("");
   const [candidateDates, setCandidateDates] = useState(["", "", ""]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [readersByMessage, setReadersByMessage] = useState<Record<string, string[]>>({});
+  const [chatText, setChatText] = useState("");
+  const [chatImage, setChatImage] = useState<File | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
 
   async function loadGroups(userId: string) {
     const supabase = createClient();
@@ -141,6 +147,108 @@ export default function Home() {
     else { setNotice("日程を確定したよ！"); await loadEvents(selectedGroup.id); }
     setBusy(false);
   }
+
+  async function loadMessages(groupId: string) {
+    const supabase = createClient();
+    const { data: rows, error } = await supabase.from("messages")
+      .select("id,group_id,sender_id,body,image_path,created_at")
+      .eq("group_id", groupId).order("created_at", { ascending: true }).limit(100);
+    if (error) { setNotice("チャット履歴を読み込めなかったよ。"); return; }
+    const senderIds = [...new Set((rows ?? []).map(row => row.sender_id))];
+    const { data: profiles } = senderIds.length
+      ? await supabase.from("profiles").select("id,nickname").in("id", senderIds)
+      : { data: [] };
+    const nicknameMap = new Map((profiles ?? []).map(row => [row.id, row.nickname]));
+    const hydrated = await Promise.all((rows ?? []).map(async row => {
+      let imageUrl: string | null = null;
+      if (row.image_path) {
+        const { data } = await supabase.storage.from("tomopla-chat-images").createSignedUrl(row.image_path, 3600);
+        imageUrl = data?.signedUrl ?? null;
+      }
+      return { ...row, nickname: nicknameMap.get(row.sender_id) ?? "メンバー", image_url: imageUrl } as ChatMessage;
+    }));
+    setMessages(hydrated);
+    const unreadIncoming = profile ? hydrated
+      .filter(message => message.sender_id !== profile.id)
+      .map(message => ({ message_id: message.id, user_id: profile.id })) : [];
+    if (unreadIncoming.length) {
+      const { error: markError } = await supabase.from("message_reads").insert(unreadIncoming);
+      if (markError && markError.code !== "23505") setNotice("既読を更新できなかったよ。");
+    }
+
+    // RLS only allows reading receipts for messages sent by the current user.
+    const ownMessageIds = hydrated
+      .filter(message => message.sender_id === profile?.id)
+      .map(message => message.id);
+    if (!ownMessageIds.length) { setReadersByMessage({}); return; }
+    const { data: ownMessageReads, error: readsError } = await supabase
+      .from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds);
+    if (readsError) { setNotice("既読情報を読み込めなかったよ。"); return; }
+    const groupedReads: Record<string, string[]> = {};
+    for (const read of ownMessageReads ?? []) (groupedReads[read.message_id] ??= []).push(read.user_id);
+    setReadersByMessage(groupedReads);
+  }
+
+  async function handleSendMessage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedGroup || !profile || (!chatText.trim() && !chatImage)) return;
+    if (chatText.length > 2000) { setNotice("メッセージは2000文字以内にしてね。"); return; }
+    if (chatImage && (!["image/jpeg","image/png","image/webp","image/gif"].includes(chatImage.type) || chatImage.size > 8 * 1024 * 1024)) {
+      setNotice("画像はJPEG・PNG・WebP・GIF、8MB以内にしてね。"); return;
+    }
+    setChatBusy(true); setNotice("");
+    const supabase = createClient();
+    let imagePath: string | null = null;
+    try {
+      if (chatImage) {
+        const extension = chatImage.type === "image/jpeg" ? "jpg" : chatImage.type.split("/")[1];
+        imagePath = selectedGroup.id + "/" + profile.id + "/" + crypto.randomUUID() + "." + extension;
+        const { error: uploadError } = await supabase.storage.from("tomopla-chat-images").upload(imagePath, chatImage, { contentType: chatImage.type, upsert: false });
+        if (uploadError) throw uploadError;
+      }
+      const { error } = await supabase.from("messages").insert({
+        group_id: selectedGroup.id, sender_id: profile.id, body: chatText.trim(), image_path: imagePath,
+      });
+      if (error) {
+        if (imagePath) await supabase.storage.from("tomopla-chat-images").remove([imagePath]);
+        throw error;
+      }
+      setChatText(""); setChatImage(null);
+      const fileInput = document.getElementById("chat-image-input") as HTMLInputElement | null;
+      if (fileInput) fileInput.value = "";
+      await loadMessages(selectedGroup.id);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "メッセージを送れなかったよ。");
+    } finally { setChatBusy(false); }
+  }
+
+  async function handleDeleteMessage(message: ChatMessage) {
+    if (!profile || !selectedGroup || message.sender_id !== profile.id) return;
+    if (!window.confirm("このメッセージを削除する？")) return;
+    setChatBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from("messages").delete().eq("id", message.id);
+    if (error) setNotice("メッセージを削除できなかったよ。");
+    else {
+      if (message.image_path) await supabase.storage.from("tomopla-chat-images").remove([message.image_path]);
+      await loadMessages(selectedGroup.id);
+    }
+    setChatBusy(false);
+  }
+
+  useEffect(() => {
+    if (!selectedGroupId) { setMessages([]); return; }
+    void loadMessages(selectedGroupId);
+    const supabase = createClient();
+    const channel = supabase.channel("tomopla-chat-" + selectedGroupId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: "group_id=eq." + selectedGroupId }, () => {
+        void loadMessages(selectedGroupId);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_reads" }, () => {
+        void loadMessages(selectedGroupId);
+      }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [selectedGroupId]);
 
   useEffect(() => {
     if (profile) void loadGroups(profile.id);
@@ -297,7 +405,28 @@ export default function Home() {
                     </article>;
                   }) : <p className="empty-copy">まだ日程調整はないよ。上から最初の予定を作ってみよう！</p>}</div>
                 </section>
-                <div className="coming-soon"><MessageCircle size={20}/><div><strong>グループチャット</strong><p>次はテキスト・画像を送れるチャットを追加するよ。</p></div></div>
+                <section className="chat-panel">
+                  <div className="panel-heading"><h3><MessageCircle size={17}/> グループチャット</h3><span>最新100件</span></div>
+                  <div className="chat-history" aria-live="polite">
+                    {messages.length ? messages.map(message => <div className={message.sender_id === profile?.id ? "chat-message mine" : "chat-message"} key={message.id}>
+                      <div className="chat-message-meta"><strong>{message.sender_id === profile?.id ? "自分" : message.nickname}</strong><time>{new Date(message.created_at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}</time></div>
+                      <div className="chat-bubble">
+                        {message.body && <p>{message.body}</p>}
+                        {message.image_url && <a href={message.image_url} target="_blank" rel="noreferrer"><img className="chat-image" src={message.image_url} alt="送信された画像"/></a>}
+                        {message.image_path && !message.image_url && <span className="image-unavailable">画像を表示できないよ</span>}
+                      </div>
+                      <div className="chat-message-footer">
+                        {message.sender_id === profile?.id && <span className="read-count">既読 {Math.min(readersByMessage[message.id]?.length ?? 0, Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length))}/{Math.max(0, selectedMembers.filter(member => member.user_id !== message.sender_id).length)}</span>}
+                        {message.sender_id === profile?.id && <button type="button" className="delete-message" onClick={() => handleDeleteMessage(message)} disabled={chatBusy}>削除</button>}
+                      </div>
+                    </div>) : <p className="empty-copy chat-empty">まだメッセージはないよ。最初のメッセージを送ってみよう！</p>}
+                  </div>
+                  <form className="chat-compose" onSubmit={handleSendMessage}>
+                    {chatImage && <div className="selected-image"><span>{chatImage.name}</span><button type="button" onClick={() => {setChatImage(null);const input=document.getElementById("chat-image-input") as HTMLInputElement|null;if(input)input.value="";}}>取り消す</button></div>}
+                    <textarea value={chatText} onChange={e => setChatText(e.target.value)} placeholder="メッセージを入力..." rows={2} maxLength={2000}/>
+                    <div className="chat-compose-actions"><label className="attach-image" htmlFor="chat-image-input">画像を添付</label><input id="chat-image-input" className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => setChatImage(e.target.files?.[0] ?? null)}/><span>画像は8MBまで</span><button className="primary compact" type="submit" disabled={chatBusy || (!chatText.trim() && !chatImage)}>{chatBusy ? "送信中..." : "送信"}</button></div>
+                  </form>
+                </section>
               </> : <div className="no-group"><Users size={38}/><h2>グループを作ろう</h2><p>左側からグループを作成するか、招待コードで参加してね。</p></div>}
             </section>
           </div>
