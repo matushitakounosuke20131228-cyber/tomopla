@@ -174,10 +174,10 @@ export default function Home() {
       .from("message_reads").select("message_id,user_id").in("message_id", messageIds);
     if (readsError) { setNotice("既読情報を読み込めなかったよ。"); return; }
     const ownReadIds = new Set((existingReads ?? []).filter(read => read.user_id === profile?.id).map(read => read.message_id));
-    const unreadIncoming = hydrated
-      .filter(message => message.sender_id !== profile?.id && !ownReadIds.has(message.id))
-      .map(message => ({ message_id: message.id, user_id: profile!.id }));
-    if (profile && unreadIncoming.length) {
+    const unreadIncoming = profile ? hydrated
+      .filter(message => message.sender_id !== profile.id && !ownReadIds.has(message.id))
+      .map(message => ({ message_id: message.id, user_id: profile.id })) : [];
+    if (unreadIncoming.length) {
       const { error: markError } = await supabase.from("message_reads").insert(unreadIncoming);
       if (markError && markError.code !== "23505") setNotice("既読を更新できなかったよ。");
     }
